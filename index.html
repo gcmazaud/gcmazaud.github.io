@@ -766,7 +766,7 @@ const free=(want,own)=>{let p=INBOX+'/'+want+'.md';for(let i=2;byPath(p)&&nfc(p)
 const timers={},busy={};let status={};
 const tell=(id,t)=>{status[id]=t;if(ui&&ui.id===id&&ui.state)ui.state.textContent=t};
 const later=(id,ms=2500)=>{clearTimeout(timers[id]);timers[id]=setTimeout(()=>flush(id),ms)};
-async function flush(id){clearTimeout(timers[id]);const d=drafts[id];if(!d||!repo()||!dirty(d)||(!d.title.trim()&&!d.text.trim()))return;if(busy[id]){busy[id]=2;return}busy[id]=1;tell(id,'Saving…');
+async function flush(id){clearTimeout(timers[id]);const d=drafts[id];if(!d||!repo()||!dirty(d)||(!d.title.trim()&&!d.text.trim()))return;if(busy[id]){busy[id]=2;return}busy[id]=1;
 try{for(let tries=0;;tries++){try{if(!await load())throw problem;
 if(d.path){const now=byPath(d.path);if(!now||now.sha!==d.sha){d.path=d.sha=null;d.title=(d.title.trim()||d.made)+' (from website)';if(ui&&ui.id===id&&ui.title)ui.title.value=d.title;tell(id,'Changed in Obsidian, so this is saved as a copy')}}
 const title=d.title,body=d.text,path=free(safe(title)||'Note '+d.made,d.path),same=d.path&&nfc(path)===nfc(d.path);
@@ -775,7 +775,7 @@ const old=!same&&d.path&&{path:d.path,sha:d.sha};Object.assign(d,{path,sha:r.con
 files=files.filter(f=>nfc(f.path)!==nfc(path));files.push({path,sha:d.sha});
 if(old){await api('/contents/'+enc(old.path),{method:'DELETE',body:JSON.stringify({message:'Website: rename',sha:old.sha})}).then(()=>files=files.filter(f=>f.path!==old.path)).catch(()=>{})}
 break}catch(e){if((e===409||e===422)&&tries<3){await new Promise(r=>setTimeout(r,400*(tries+1)));continue}throw e}}
-tell(id,'Saved in '+INBOX);if(ui&&ui.id===id){shown=d.path;history.replaceState(null,'','#brain/'+enc(d.path));if(ui.crumb)ui.crumb.textContent=noMd(d.path).replace(/\//g,' / ')}side()}
+tell(id,'');if(ui&&ui.id===id){shown=d.path;history.replaceState(null,'','#brain/'+enc(d.path));if(ui.crumb)ui.crumb.textContent=noMd(d.path).replace(/\//g,' / ')}side()}
 catch(e){tell(id,(typeof e==='string'?e:why(e))+'. Kept on this device');later(id,30000)}finally{const more=busy[id]===2;busy[id]=0;if(more)flush(id)}}
 function leave(){Object.entries(drafts).forEach(([id,d])=>{if(ui&&ui.id===id)return;if(!d.title.trim()&&!d.text.trim()&&!d.path||!dirty(d)&&!busy[id])delete drafts[id];else flush(id)});keepDrafts()}
 
