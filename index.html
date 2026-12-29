@@ -750,11 +750,18 @@ box.querySelectorAll('table').forEach(t=>{const w=el('div',null,'tw');t.replaceW
 box.querySelectorAll('blockquote').forEach(q=>{const p=q.querySelector('p'),n=p&&p.firstChild;if(!n||n.nodeType!==3)return;const m=n.textContent.match(/^\s*\[!(\w+)\][+-]?[ \t]*(.*)/);if(!m)return;q.className='callout';const rest=n.textContent.slice(m[0].length);n.replaceWith(el('b',m[2]||m[1][0].toUpperCase()+m[1].slice(1).toLowerCase()),rest)});
 box.querySelectorAll('a').forEach(a=>{const w=a.dataset.wiki;if(w===undefined){if(/^https?:/i.test(a.getAttribute('href')||'')){a.target='_blank';a.rel='noopener noreferrer'}else a.removeAttribute('href');return}
 const f=find(w.split('#')[0],from);if(f)a.href='#brain/'+enc(f.path);else{a.className='dead';a.title='This note is not in the vault'}});
+box.querySelectorAll('img').forEach(i=>{const s=i.getAttribute('src')||'';if(/^(https?:|data:|blob:)/i.test(s))return;const e=el('span');let p=s;try{p=decodeURIComponent(s)}catch(x){}e.dataset.embed=p.replace(/^(\.{0,2}\/)+/,'');e.dataset.size=i.getAttribute('width')||'';i.replaceWith(e)});
 box.querySelectorAll('[data-embed]').forEach(e=>picture(e,from));return box}
 async function picture(e,from){const name=e.dataset.embed.split('#')[0],f=find(name,from),say=t=>e.replaceChildren(el('span',t,'noimg'));
-if(!f)return say('Missing: '+name);if(/\.md$/i.test(f.path)){const a=el('a',noMd(base(f.path)));a.href='#brain/'+enc(f.path);e.replaceChildren(a);return}
-try{const i=el('img');i.alt=name;const w=parseInt(e.dataset.size);if(w)i.style.width=w+'px';i.onerror=()=>say('Your browser cannot show '+name);i.src=await pic(f);e.replaceChildren(i)}catch(x){say('Could not load '+name)}}
-const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',heic:'image/heic',avif:'image/avif',pdf:'application/pdf'},kind=p=>TYPES[p.split('.').pop().toLowerCase()];
+if(!f)return say('Not in the vault: '+name);if(/\.md$/i.test(f.path)){const a=el('a',noMd(base(f.path)));a.href='#brain/'+enc(f.path);e.replaceChildren(a);return}
+try{const i=el('img');i.alt=name;const w=parseInt(e.dataset.size);if(w)i.style.width=w+'px';i.loading='lazy';say('Loading image…');
+const src=await pic(f).catch(()=>new Promise(r=>setTimeout(r,1500)).then(()=>pic(f)));let tried=false;
+i.onerror=async()=>{if(!tried&&/\.hei[cf]$/i.test(f.path)){tried=true;say('Converting photo…');try{i.src=await heic(f);e.replaceChildren(i);return}catch(x){}}say('Your browser cannot show '+name)};i.src=src;e.replaceChildren(i)}catch(x){say('Could not load '+name)}}
+// iPhone photos: most browsers cannot open them, so a converter is fetched only when one is needed
+let conv=null;const jpgs=new Map();
+function heic(f){if(!jpgs.has(f.sha))jpgs.set(f.sha,(async()=>{conv=conv||new Promise((ok,no)=>{const s=el('script');s.src='https://cdn.jsdelivr.net/npm/heic-to@1.6.7/dist/iife/heic-to.js';s.integrity='sha384-f0j56i/85T2+bZ9Y5sSaw7lvxHImEr3LuncAm2tNkfvJdhfcNBPj7ES//QWvXCYC';s.crossOrigin='anonymous';s.onload=ok;s.onerror=()=>{conv=null;no()};document.head.append(s)});await conv;
+const go=window.HeicTo.heicTo||window.HeicTo;return URL.createObjectURL(await go({blob:new Blob([await blob(f.sha)],{type:'image/heic'}),type:'image/jpeg',quality:.85}))})().catch(x=>{jpgs.delete(f.sha);throw x}));return jpgs.get(f.sha)}
+const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',svg:'image/svg+xml',heic:'image/heic',heif:'image/heif',avif:'image/avif',pdf:'application/pdf'},kind=p=>TYPES[p.split('.').pop().toLowerCase()];
 const pic=async f=>{if(!pics.has(f.sha))pics.set(f.sha,URL.createObjectURL(new Blob([await blob(f.sha)],{type:kind(f.path)||'application/octet-stream'})));return pics.get(f.sha)};
 
 /* ---------- Writing ---------- */
