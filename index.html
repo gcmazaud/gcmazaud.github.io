@@ -707,7 +707,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')show(false)});
 addEventListener('hashchange',()=>{show(false);mark()});mark()})();
 </script><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css" integrity="sha384-nH0MfJ44wi1dd7w6jinlyBgljjS8EJAh2JBoRad8a3VDw2K69vfaaqm4WnR+gXtA" crossorigin="anonymous"><script src="https://cdn.jsdelivr.net/npm/marked@16.4.2/lib/marked.umd.js" integrity="sha384-SIgPzdreGEWG7eadwygSU+kb05fTwy7pw+JvOJ2VwHUqxs9fwzuRzHol8lzPDkRl" crossorigin="anonymous"></script><script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.2/dist/purify.min.js" integrity="sha384-Zde7GXYEqivtf6MDEdlJYlSvFw8HvMuFNe97MxA/ZaALvsMNSB/+vUheqcIZyTlL" crossorigin="anonymous"></script><script src="https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js" integrity="sha384-CwjPRVHTvLiMBFjEoij+QZViMV5rhTOIp7CJzl24JEqpRDA1sJFHVXXLURktbYYp" crossorigin="anonymous"></script><script>
 // Brain: shows the Obsidian vault kept in a private GitHub repository.
-// Notes written here go to the INBOX folder; everything else is read only.
+// New notes go to the INBOX folder; every other note can be edited and is saved where it is.
 (()=>{const INBOX='📥 To sort',OLD=['reading','news','studio','learning'];
 const mem={},read=k=>{try{const v=localStorage.getItem(k);return v===null?mem[k]??null:JSON.parse(v)}catch(e){return mem[k]??null}},write=(k,v)=>{mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 const nfc=s=>s.normalize('NFC'),low=s=>nfc(s).toLowerCase(),base=p=>p.slice(p.lastIndexOf('/')+1),noMd=p=>p.replace(/\.md$/i,''),dir=p=>p.slice(0,Math.max(0,p.lastIndexOf('/')));
@@ -720,9 +720,10 @@ let files=null,problem='',folders=new Set(read('dpc-open')||[INBOX]),drafts=read
 const blobs=new Map(),pics=new Map();
 const blob=sha=>{if(!blobs.has(sha)){const p=api('/git/blobs/'+sha).then(b=>bytes(b.content));p.catch(()=>blobs.delete(sha));blobs.set(sha,p)}return blobs.get(sha)};
 const text=async sha=>new TextDecoder().decode(await blob(sha));
-let loadingTree=null;
+let loadingTree=null;const recent=new Map();
 function load(){return loadingTree=loadingTree||(async()=>{try{let t;try{t=(await api('/git/trees/HEAD?recursive=1')).tree}catch(e){if(e!==409)throw e;t=[]}
-files=t.filter(f=>f.type==='blob'&&!f.path.split('/').some(s=>s[0]==='.')).map(f=>({path:f.path,sha:f.sha}));problem='';return true}catch(e){problem=why(e);return false}finally{loadingTree=null}})()}
+files=t.filter(f=>f.type==='blob'&&!f.path.split('/').some(s=>s[0]==='.')).map(f=>({path:f.path,sha:f.sha}));
+recent.forEach((w,p)=>{if(Date.now()-w.at>60000)return recent.delete(p);const f=byPath(p);if(!f){if(!w.old.length)files.push({path:p,sha:w.sha})}else if(w.old.includes(f.sha))f.sha=w.sha});problem='';return true}catch(e){problem=why(e);return false}finally{loadingTree=null}})()}
 const byPath=p=>files&&files.find(f=>nfc(f.path)===nfc(p));
 function find(name,from=''){name=low(name.trim());if(!name||!files)return null;const names=[name,name+'.md'],hit=files.filter(f=>{const p=low(f.path);return names.some(n=>p===n||p.endsWith('/'+n))});
 return hit.sort((a,b)=>(dir(b.path)===from)-(dir(a.path)===from)||a.path.length-b.path.length)[0]||null}
@@ -775,10 +776,10 @@ const tell=(id,t)=>{status[id]=t;if(ui&&ui.id===id&&ui.state)ui.state.textConten
 const later=(id,ms=2500)=>{clearTimeout(timers[id]);timers[id]=setTimeout(()=>flush(id),ms)};
 async function flush(id){clearTimeout(timers[id]);const d=drafts[id];if(!d||!repo()||!dirty(d)||(!d.title.trim()&&!d.text.trim()))return;if(busy[id]){busy[id]=2;return}busy[id]=1;
 try{for(let tries=0;;tries++){try{if(!await load())throw problem;
-if(d.path){const now=byPath(d.path);if(!now||now.sha!==d.sha){d.path=d.sha=null;d.title=(d.title.trim()||d.made)+' (from website)';if(ui&&ui.id===id&&ui.title)ui.title.value=d.title;tell(id,'Changed in Obsidian, so this is saved as a copy')}}
-const title=d.title,body=d.text,path=free(safe(title)||'Note '+d.made,d.path),same=d.path&&nfc(path)===nfc(d.path);
+if(d.path){const now=byPath(d.path);if(!now||now.sha!==d.sha){d.path=d.sha=null;d.title=(d.title.trim()||d.made)+' (from website)';if(ui&&ui.id===id&&ui.title){ui.title.value=d.title;ui.title.readOnly=false;ui.title.title=''}tell(id,'Changed in Obsidian, so this is saved as a copy')}}
+const title=d.title,body=d.text,path=d.path&&!inBox(d.path)?d.path:free(safe(title)||'Note '+d.made,d.path),same=d.path&&nfc(path)===nfc(d.path);
 const r=await api('/contents/'+enc(path),{method:'PUT',body:JSON.stringify({message:'Website: '+noMd(base(path)),content:to64(body),...(same?{sha:d.sha}:{})})});
-const old=!same&&d.path&&{path:d.path,sha:d.sha};Object.assign(d,{path,sha:r.content.sha,savedTitle:title,savedText:body});keepDrafts();
+const old=!same&&d.path&&{path:d.path,sha:d.sha},before=recent.get(nfc(path));recent.set(nfc(path),{sha:r.content.sha,old:same?[...(before?before.old:[]),d.sha].filter(x=>x!==r.content.sha):[],at:Date.now()});if(old)recent.delete(nfc(old.path));if(words)words[r.content.sha]=body;Object.assign(d,{path,sha:r.content.sha,savedTitle:title,savedText:body});keepDrafts();
 files=files.filter(f=>nfc(f.path)!==nfc(path));files.push({path,sha:d.sha});
 if(old){await api('/contents/'+enc(old.path),{method:'DELETE',body:JSON.stringify({message:'Website: rename',sha:old.sha})}).then(()=>files=files.filter(f=>f.path!==old.path)).catch(()=>{})}
 break}catch(e){if((e===409||e===422)&&tries<3){await new Promise(r=>setTimeout(r,400*(tries+1)));continue}throw e}}
@@ -825,23 +826,23 @@ const wide=icon('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>','Full scree
 bar.append(icon('<path d="M15 5l-7 7 7 7"/>','Back to folders',()=>goto(''),'vback'),crumb);main.append(bar,body);side();
 if(!to){bar.append(wide);body.append(el('p','Choose a note, or start a new one. New notes go to '+INBOX+'.','vempty'));leave();return}
 const f=to[0]==='~'?null:byPath(to);
+const kept=id&&drafts[id];if(kept&&kept.path&&files&&!dirty(kept)&&!busy[id]&&(!f||f.sha!==kept.sha)){delete drafts[id];keepDrafts();id=undefined}
 if(!f&&!(id&&drafts[id])){bar.append(wide);body.append(el('p',files?'This note is not in the vault any more. It may have been moved or renamed.':problem||'Loading…','vempty'));return}
 if(f&&!/\.md$/i.test(f.path)){bar.append(wide);const box=el('div',null,'md'),e=el('span');e.dataset.embed=f.path;box.append(e);body.append(el('h1',base(f.path)),box);if(kind(f.path)==='application/pdf'){const a=el('a','Open the PDF');a.target='_blank';pic(f).then(u=>a.href=u);e.replaceWith(a)}else if(kind(f.path))picture(e,'');else e.append(el('span','This kind of file cannot be shown here','noimg'));leave();return}
 let src='';if(!(id&&drafts[id])){try{src=await text(f.sha)}catch(e){if(ui&&ui.turn===mine)body.append(el('p',why(e)+'.','vempty'));return}if(!ui||ui.turn!==mine)return;
-if(inBox(f.path)){id='~'+f.sha.slice(0,8)+Date.now().toString(36);const t=noMd(base(f.path));drafts[id]={title:t,text:src,savedTitle:t,savedText:src,path:f.path,sha:f.sha,made:stamp()};if(!ui.fresh)editing=false}}
-const d=id&&drafts[id];ui.id=id||null;leave();
-const pdf=icon('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>','Export as PDF',()=>{printDone();const box=el('div');box.id='printout';const t=d?d.title:noMd(base(f.path));box.append(el('h1',t||'Untitled'),draw(d?d.text:src,f?dir(f.path):INBOX));document.body.append(box);document.body.classList.add('printing');oldTitle=document.title;document.title=t||'Note';setTimeout(()=>window.print(),400)});
-if(!d){bar.append(pdf,wide);body.append(el('h1',noMd(base(f.path))),draw(src,dir(f.path)));return}
+id='~'+f.sha.slice(0,8)+Date.now().toString(36);const t=noMd(base(f.path));drafts[id]={title:t,text:src,savedTitle:t,savedText:src,path:f.path,sha:f.sha,made:stamp()};editing=false}
+const d=drafts[id];ui.id=id;leave();
+const pdf=icon('<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>','Export as PDF',()=>{printDone();const box=el('div');box.id='printout';const t=d.title;box.append(el('h1',t||'Untitled'),draw(d.text,d.path?dir(d.path):INBOX));document.body.append(box);document.body.classList.add('printing');oldTitle=document.title;document.title=t||'Note';setTimeout(()=>window.print(),400)});
 ui.crumb=crumb;if(!d.path)crumb.textContent=INBOX;const state=el('span',status[id]||(dirty(d)&&d.path?'Not saved yet':''),'crumb');state.setAttribute('role','status');state.style.textAlign='right';ui.state=state;
 const flip=icon('<path d="M4 20h4L19 9l-4-4L4 16z"/>','Edit',()=>{editing=!editing;paint()});
 const del=icon('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>','Delete note',async()=>{if(!del.sure){del.sure=true;del.append('Delete?');setTimeout(()=>{if(del.isConnected){del.sure=false;del.lastChild.remove()}},4000);return}
-clearTimeout(timers[id]);try{if(d.path){await load();const now=byPath(d.path);if(now){await api('/contents/'+enc(d.path),{method:'DELETE',body:JSON.stringify({message:'Website: delete '+noMd(base(d.path)),sha:now.sha})});files=files.filter(x=>x!==now)}}delete drafts[id];keepDrafts();ui.id=null;goto('')}catch(e){tell(id,why(e)+'. Not deleted')}});
-bar.append(state,flip,pdf,del,wide);
-function paint(){flip.setAttribute('aria-pressed',editing);flip.title=editing?'Read':'Edit';flip.setAttribute('aria-label',flip.title);body.replaceChildren();if(!editing){ui.title=null;flush(id);body.append(el('h1',d.title||'Untitled'),draw(d.text,INBOX));return}
-const t=el('input',null,'vtitle'),a=el('textarea',null,'vedit');t.value=d.title;t.placeholder='Title';t.setAttribute('aria-label','Title');a.value=d.text;a.placeholder='Start writing…';a.setAttribute('aria-label','Note');ui.title=t;
+clearTimeout(timers[id]);try{if(d.path){await load();const now=byPath(d.path);if(now){await api('/contents/'+enc(d.path),{method:'DELETE',body:JSON.stringify({message:'Website: delete '+noMd(base(d.path)),sha:now.sha})});files=files.filter(x=>x!==now);recent.delete(nfc(now.path))}}delete drafts[id];keepDrafts();ui.id=null;goto('')}catch(e){tell(id,why(e)+'. Not deleted')}});
+flip.append(el('span'));const placed=()=>d.path&&!inBox(d.path);bar.append(state,flip,pdf,...(placed()?[]:[del]),wide);ui.paint=paint;
+function paint(){flip.setAttribute('aria-pressed',editing);flip.lastChild.textContent=flip.title=editing?'Done':'Edit';flip.setAttribute('aria-label',flip.title);body.replaceChildren();if(!editing){ui.title=null;flush(id);body.append(el('h1',d.title||'Untitled'),draw(d.text,d.path?dir(d.path):INBOX));return}
+const t=el('input',null,'vtitle'),a=el('textarea',null,'vedit');t.value=d.title;t.placeholder='Title';t.setAttribute('aria-label','Title');a.value=d.text;a.placeholder='Start writing…';a.setAttribute('aria-label','Note');ui.title=t;if(placed()){t.readOnly=true;t.title='Rename or move this note in Obsidian, so the links to it keep working'}
 const grow=()=>{const box=big?ui.app:document.scrollingElement,y=box.scrollTop;a.style.height='auto';a.style.height=a.scrollHeight+'px';box.scrollTop=y};
 t.oninput=()=>{d.title=t.value;keepDrafts();tell(id,'');side()};t.onchange=()=>later(id,600);t.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();a.focus()}};
-a.oninput=()=>{d.text=a.value;keepDrafts();tell(id,'');grow();later(id)};a.onblur=()=>later(id,300);
+const crlf=/\r\n/.test(d.savedText);a.oninput=()=>{d.text=crlf?a.value.replace(/\n/g,'\r\n'):a.value;keepDrafts();tell(id,'');grow();later(id)};a.onblur=()=>later(id,300);
 a.onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();a.setRangeText('    ',a.selectionStart,a.selectionEnd,'end');a.oninput();return}
 const m=(e.metaKey||e.ctrlKey)&&{b:'**',i:'*'}[e.key.toLowerCase()];if(m){e.preventDefault();const s=a.selectionStart,x=a.value.slice(s,a.selectionEnd);a.setRangeText(m+x+m,s,a.selectionEnd,'end');if(!x)a.selectionStart=a.selectionEnd=s+m.length;a.oninput();return}
 if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){const line=a.value.slice(0,a.selectionStart).split('\n').pop(),l=line.match(/^(\s*)([-*+] (?:\[[ x]\] )?|(\d+)\. |> )(.*)$/);if(!l)return;e.preventDefault();
@@ -850,7 +851,11 @@ body.append(t,a);grow();if(!d.title&&!d.text)t.focus()}paint()}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&big&&ui){big=false;ui.app.classList.remove('big')}});
 addEventListener('visibilitychange',()=>{if(document.hidden)Object.keys(drafts).forEach(flush)});
 const watching=()=>ui&&ui.main.isConnected&&!document.hidden;
-async function refresh(){if(!watching())return;const was=files&&byPath(shown);if(!await load()){side();return}const now=byPath(shown);side();if(!ui.id&&shown&&(was&&was.sha)!==(now&&now.sha))show()}
+async function refresh(){if(!watching())return;const was=files&&byPath(shown);if(!await load()){side();return}const now=byPath(shown);side();const id=ui.id,d=drafts[id],calm=()=>ui&&ui.id===id&&!dirty(d)&&!busy[id];
+if(!d){if(shown&&(was&&was.sha)!==(now&&now.sha))show();return}
+if(!d.path||!calm())return;if(!now){show();return}if(now.sha===d.sha)return;
+try{const t=await text(now.sha);if(!calm()||(byPath(d.path)||{}).sha!==now.sha)return;d.text=d.savedText=t;d.sha=now.sha;keepDrafts();
+const a=ui.main.querySelector('.vedit'),at=a&&a===document.activeElement?a.selectionStart:-1;ui.paint();if(at>=0){const b=ui.main.querySelector('.vedit');b.focus({preventScroll:true});b.setSelectionRange(at,at)}}catch(e){}}
 setInterval(refresh,60000);addEventListener('focus',refresh);addEventListener('online',()=>Object.keys(drafts).forEach(flush));
 
 /* ---------- Settings ---------- */
